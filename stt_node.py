@@ -1,5 +1,29 @@
+import os
+import shutil
 import requests
 from typing import Any, Dict
+
+
+# --- wybór najlepszego FS ---
+def pick_best_fs():
+    candidates = ["/tmp", "/workspace", "/content", "/runpod-volume", "/"]
+    best_path = "/tmp"
+    best_free = -1
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                total, used, free = shutil.disk_usage(path)
+                if free > best_free:
+                    best_free = free
+                    best_path = path
+            except Exception:
+                pass
+    return best_path
+
+
+WORKDIR = os.path.join(pick_best_fs(), "comfyui-node-stt")
+os.makedirs(WORKDIR, exist_ok=True)
+
 
 class STTNode:
     @classmethod
@@ -23,19 +47,20 @@ class STTNode:
                 r = requests.get(url, timeout=8)
             elif method == "POST":
                 if file_url:
-                    tmp_path = "/tmp/comfy_stt.wav"
+                    tmp_path = os.path.join(WORKDIR, "comfy_stt.wav")
                     with requests.get(file_url, stream=True, timeout=10) as resp:
                         resp.raise_for_status()
                         with open(tmp_path, "wb") as f:
-                            for chunk in resp.iter_content(1024*16):
+                            for chunk in resp.iter_content(1024 * 16):
                                 f.write(chunk)
-                    files = {"file": open(tmp_path, "rb")}
-                    r = requests.post(url, files=files, timeout=20)
-                    files["file"].close()
+                    with open(tmp_path, "rb") as f:
+                        files = {"file": f}
+                        r = requests.post(url, files=files, timeout=20)
                 else:
                     r = requests.post(url, json={"ping": True}, timeout=8)
             else:
                 return (f"⚠️ Unsupported method: {method}",)
+
             if r.ok:
                 text = r.text
                 if len(text) > 400:
@@ -46,6 +71,8 @@ class STTNode:
         except Exception as e:
             return (f"⚠️ Exception: {e}",)
 
+
 NODE_CLASS_MAPPINGS = {
     "STTNode": STTNode
 }
+
